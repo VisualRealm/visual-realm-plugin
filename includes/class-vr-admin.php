@@ -107,18 +107,34 @@ class VR_Admin {
 			'capability'         => $cap,
 			'redirect_uris'      => isset( $_POST['redirect_uris'] ) ? sanitize_textarea_field( wp_unslash( $_POST['redirect_uris'] ) ) : VR_Settings::CLAUDE_CALLBACK,
 			'allow_loopback'     => empty( $_POST['allow_loopback'] ) ? 0 : 1,
-			'cloudflare_zone_id' => isset( $_POST['cloudflare_zone_id'] ) ? sanitize_text_field( wp_unslash( $_POST['cloudflare_zone_id'] ) ) : '',
 		);
+		// Browsers' password managers fill these fields with the WordPress login.
+		// Accept only a real zone ID and never store anything that is the login.
+		$rejected = false;
+		$zone     = isset( $_POST['cloudflare_zone_id'] ) ? strtolower( trim( sanitize_text_field( wp_unslash( $_POST['cloudflare_zone_id'] ) ) ) ) : '';
+		if ( '' === $zone || preg_match( '/^[a-f0-9]{32}$/', $zone ) ) {
+			$values['cloudflare_zone_id'] = $zone;
+		} else {
+			$rejected = true;
+		}
 		$token = isset( $_POST['cloudflare_token'] ) ? sanitize_text_field( wp_unslash( $_POST['cloudflare_token'] ) ) : '';
 		if ( '' !== $token ) {
-			$values['cloudflare_token'] = $token;
+			if ( self::looks_like_login( $token ) ) {
+				$rejected = true;
+			} else {
+				$values['cloudflare_token'] = $token;
+			}
 		}
 		if ( ! empty( $_POST['cloudflare_clear'] ) ) {
 			$values['cloudflare_token'] = '';
 		}
 		$update_token = isset( $_POST['update_token'] ) ? sanitize_text_field( wp_unslash( $_POST['update_token'] ) ) : '';
 		if ( '' !== $update_token ) {
-			$values['update_token'] = $update_token;
+			if ( self::looks_like_login( $update_token ) ) {
+				$rejected = true;
+			} else {
+				$values['update_token'] = $update_token;
+			}
 		}
 		if ( ! empty( $_POST['update_clear'] ) ) {
 			$values['update_token'] = '';
@@ -192,7 +208,22 @@ class VR_Admin {
 			$recipients = array_unique( array_merge( (array) $before['allowed_users'], VR_Access::allowed_users() ) );
 			VR_Access::alert( 'Visual Realm security settings changed', array_merge( $changes, array( 'Changed by: ' . $who->user_login, 'From address: ' . VR_Access::client_ip() ) ), array_map( 'absint', $recipients ) );
 		}
-		self::back( 'saved' );
+		self::back( $rejected ? 'saved_autofill' : 'saved' );
+	}
+
+	/**
+	 * Whether a value typed into a token field is really the WordPress login
+	 * (an email address, a user name or the current user's password).
+	 *
+	 * @param string $value Value.
+	 * @return bool
+	 */
+	protected static function looks_like_login( $value ) {
+		if ( false !== strpos( $value, '@' ) || username_exists( $value ) ) {
+			return true;
+		}
+		$user = wp_get_current_user();
+		return $user && $user->exists() && wp_check_password( $value, $user->user_pass, $user->ID );
 	}
 
 	/**
@@ -286,6 +317,7 @@ class VR_Admin {
 		$msg     = isset( $_GET['vr_msg'] ) ? sanitize_key( wp_unslash( $_GET['vr_msg'] ) ) : ''; // phpcs:ignore WordPress.Security.NonceVerification
 		$notices = array(
 			'saved'       => array( 'success', __( 'Settings saved.', 'visual-realm' ) ),
+			'saved_autofill' => array( 'warning', __( 'Settings saved, except the Cloudflare or update fields: they held a login (probably filled in by the browser\'s password manager) or an invalid zone ID, so the stored values were kept.', 'visual-realm' ) ),
 			'revoked'     => array( 'success', __( 'Connection removed.', 'visual-realm' ) ),
 			'undone'      => array( 'success', __( 'Change undone.', 'visual-realm' ) ),
 			'undo_failed' => array( 'error', __( 'That change could not be undone.', 'visual-realm' ) ),
@@ -454,11 +486,11 @@ class VR_Admin {
 					</tr>
 					<tr>
 						<th scope="row"><label for="vr-cfz"><?php esc_html_e( 'Cloudflare zone ID', 'visual-realm' ); ?></label></th>
-						<td><input id="vr-cfz" type="text" class="regular-text code" name="cloudflare_zone_id" value="<?php echo esc_attr( $s['cloudflare_zone_id'] ); ?>"></td>
+						<td><input id="vr-cfz" type="text" class="regular-text code" name="cloudflare_zone_id" autocomplete="off" data-1p-ignore data-lpignore="true" data-bwignore spellcheck="false" value="<?php echo esc_attr( $s['cloudflare_zone_id'] ); ?>"></td>
 					</tr>
 					<tr>
 						<th scope="row"><label for="vr-cft"><?php esc_html_e( 'Cloudflare API token', 'visual-realm' ); ?></label></th>
-						<td><input id="vr-cft" type="password" class="regular-text code" name="cloudflare_token" value="" autocomplete="off" placeholder="<?php echo '' !== $s['cloudflare_token'] ? esc_attr__( 'Saved — leave blank to keep', 'visual-realm' ) : ''; ?>">
+						<td><input id="vr-cft" type="password" class="regular-text code" data-1p-ignore data-lpignore="true" data-bwignore name="cloudflare_token" value="" autocomplete="new-password" placeholder="<?php echo '' !== $s['cloudflare_token'] ? esc_attr__( 'Saved — leave blank to keep', 'visual-realm' ) : ''; ?>">
 						<?php if ( '' !== $s['cloudflare_token'] ) : ?>
 							<label><input type="checkbox" name="cloudflare_clear" value="1"> <?php esc_html_e( 'Remove saved token', 'visual-realm' ); ?></label>
 						<?php endif; ?>
@@ -466,7 +498,7 @@ class VR_Admin {
 					</tr>
 					<tr>
 						<th scope="row"><label for="vr-upt"><?php esc_html_e( 'Update access token', 'visual-realm' ); ?></label></th>
-						<td><input id="vr-upt" type="password" class="regular-text code" name="update_token" value="" autocomplete="off" placeholder="<?php echo '' !== $s['update_token'] ? esc_attr__( 'Saved — leave blank to keep', 'visual-realm' ) : ''; ?>">
+						<td><input id="vr-upt" type="password" class="regular-text code" data-1p-ignore data-lpignore="true" data-bwignore name="update_token" value="" autocomplete="new-password" placeholder="<?php echo '' !== $s['update_token'] ? esc_attr__( 'Saved — leave blank to keep', 'visual-realm' ) : ''; ?>">
 						<?php if ( '' !== $s['update_token'] ) : ?>
 							<label><input type="checkbox" name="update_clear" value="1"> <?php esc_html_e( 'Remove saved token', 'visual-realm' ); ?></label>
 						<?php endif; ?>
