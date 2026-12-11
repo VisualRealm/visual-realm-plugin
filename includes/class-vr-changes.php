@@ -202,6 +202,12 @@ class VR_Changes {
 				$result = wp_delete_term( (int) $snap['term_id'], $snap['taxonomy'] );
 				$result = is_wp_error( $result ) ? $result : true;
 				break;
+			case 'gf_form_create':
+			case 'gf_form':
+			case 'gf_feed_create':
+			case 'gf_feed':
+				$result = VR_GForms::undo( $row['object_type'], $snap );
+				break;
 			default:
 				return new WP_Error( 'unknown_type', 'Unknown change type.' );
 		}

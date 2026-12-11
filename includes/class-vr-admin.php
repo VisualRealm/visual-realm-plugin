@@ -128,7 +128,28 @@ class VR_Admin {
 		$values['extra_ips']        = implode( "\n", VR_Access::parse_ranges( isset( $_POST['extra_ips'] ) ? sanitize_textarea_field( wp_unslash( $_POST['extra_ips'] ) ) : '' ) );
 		$values['extra_post_types'] = implode( ', ', array_filter( array_map( 'sanitize_key', preg_split( '/[\s,]+/', isset( $_POST['extra_post_types'] ) ? sanitize_text_field( wp_unslash( $_POST['extra_post_types'] ) ) : '' ) ) ) );
 		$enabled                    = isset( $_POST['tools'] ) && is_array( $_POST['tools'] ) ? array_map( 'sanitize_key', wp_unslash( $_POST['tools'] ) ) : array();
-		$values['disabled_tools']   = array_values( array_diff( array_keys( VR_Tools::catalog() ), $enabled, VR_Access::ALWAYS_ON ) );
+		$all_tools                  = array_keys( VR_Tools::catalog() );
+		$opt_in                     = array_values( array_filter( $all_tools, array( 'VR_Access', 'opt_in' ) ) );
+		$values['disabled_tools']   = array_values( array_diff( $all_tools, $enabled, VR_Access::ALWAYS_ON, $opt_in ) );
+		$values['optin_tools']      = array_values( array_intersect( $opt_in, $enabled ) );
+		if ( VR_GForms::available() ) {
+			$hosts = array();
+			foreach ( preg_split( '/[\s,]+/', isset( $_POST['gf_webhook_hosts'] ) ? strtolower( sanitize_textarea_field( wp_unslash( $_POST['gf_webhook_hosts'] ) ) ) : '' ) as $h ) {
+				$h = trim( $h, " \t." );
+				if ( '' !== $h && preg_match( '/^[a-z0-9.-]+\.[a-z]{2,}$/', $h ) ) {
+					$hosts[] = $h;
+				}
+			}
+			$domains = array();
+			foreach ( preg_split( '/[\s,]+/', isset( $_POST['gf_notify_domains'] ) ? strtolower( sanitize_textarea_field( wp_unslash( $_POST['gf_notify_domains'] ) ) ) : '' ) as $d ) {
+				$d = trim( ltrim( $d, '@' ), " \t." );
+				if ( '' !== $d && preg_match( '/^[a-z0-9.-]+\.[a-z]{2,}$/', $d ) ) {
+					$domains[] = $d;
+				}
+			}
+			$values['gf_webhook_hosts']  = implode( "\n", array_unique( $hosts ) );
+			$values['gf_notify_domains'] = implode( "\n", array_unique( $domains ) );
+		}
 		delete_transient( VR_Updater::TRANSIENT );
 		VR_Settings::save( $values );
 
@@ -153,6 +174,9 @@ class VR_Admin {
 			'extra_ips'        => 'Extra server addresses',
 			'extra_post_types' => 'Extra content types',
 			'disabled_tools'   => 'Switched-off tools',
+			'optin_tools'      => 'Gravity Forms tools switched on',
+			'gf_webhook_hosts' => 'Gravity Forms webhook hosts',
+			'gf_notify_domains' => 'Gravity Forms notification domains',
 			'redirect_uris'    => 'Allowed return addresses',
 			'allow_loopback'   => 'Allow Claude Code',
 		);
@@ -399,8 +423,22 @@ class VR_Admin {
 							<label style="display:block;margin-bottom:4px;break-inside:avoid" title="<?php echo esc_attr( $tdesc ); ?>"><input type="checkbox" name="tools[]" value="<?php echo esc_attr( $tname ); ?>" <?php checked( VR_Access::tool_enabled( $tname ) ); ?> <?php disabled( in_array( $tname, VR_Access::ALWAYS_ON, true ) ); ?>> <code><?php echo esc_html( $tname ); ?></code></label>
 						<?php endforeach; ?>
 						</fieldset>
-						<p class="description"><?php esc_html_e( 'Unticked tools disappear from the connector on this site.', 'visual-realm' ); ?></p></td>
+						<p class="description"><?php esc_html_e( 'Unticked tools disappear from the connector on this site.', 'visual-realm' ); ?>
+						<?php if ( VR_GForms::available() ) : ?>
+							<?php esc_html_e( 'Gravity Forms tools (gf_*) are off until ticked. They build forms and webhook feeds only and never read entries.', 'visual-realm' ); ?>
+						<?php endif; ?></p></td>
 					</tr>
+					<?php if ( VR_GForms::available() ) : ?>
+					<tr>
+						<th scope="row"><?php esc_html_e( 'Gravity Forms', 'visual-realm' ); ?></th>
+						<td><label for="vr-gfh"><?php esc_html_e( 'Hosts webhook feeds may send to', 'visual-realm' ); ?></label>
+						<textarea id="vr-gfh" name="gf_webhook_hosts" rows="3" class="large-text code"><?php echo esc_textarea( $s['gf_webhook_hosts'] ); ?></textarea>
+						<p class="description"><?php esc_html_e( 'One host per line; subdomains are included. A feed to any other host is refused, so form submissions cannot be sent anywhere unexpected.', 'visual-realm' ); ?></p>
+						<label for="vr-gfd"><?php esc_html_e( 'Domains notifications may email', 'visual-realm' ); ?></label>
+						<textarea id="vr-gfd" name="gf_notify_domains" rows="2" class="large-text code"><?php echo esc_textarea( $s['gf_notify_domains'] ); ?></textarea>
+						<p class="description"><?php esc_html_e( 'This site\'s own domain, merge tags such as {admin_email}, the visitor\'s email field and addresses a form already used are always allowed.', 'visual-realm' ); ?></p></td>
+					</tr>
+					<?php endif; ?>
 					<tr>
 						<th scope="row"><label for="vr-cap"><?php esc_html_e( 'Required role', 'visual-realm' ); ?></label></th>
 						<td><select id="vr-cap" name="capability">

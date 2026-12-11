@@ -373,6 +373,9 @@ class VR_Tools {
 			),
 			'mcp_undo_change'      => array( 'Undo one logged change by its ID.', array( 'id' => self::p( 'integer', 'Change ID.' ) ), array( 'id' ), $edit ),
 		);
+		if ( VR_GForms::available() ) {
+			self::$registry += VR_GForms::registry();
+		}
 		return self::$registry;
 	}
 
@@ -447,7 +450,7 @@ class VR_Tools {
 					throw new VR_Tool_Error( 'Missing required argument: ' . $r );
 				}
 			}
-			$data = self::$method( $args );
+			$data = VR_GForms::owns( $name ) ? VR_GForms::run( $name, $args ) : self::$method( $args );
 			if ( is_wp_error( $data ) ) {
 				throw new VR_Tool_Error( $data->get_error_message() );
 			}
@@ -487,6 +490,18 @@ class VR_Tools {
 	 */
 	protected static function int( array $a, $k, $def = 0 ) {
 		return isset( $a[ $k ] ) && is_numeric( $a[ $k ] ) ? (int) $a[ $k ] : $def;
+	}
+
+	/**
+	 * Int argument, for other tool groups.
+	 *
+	 * @param array  $a   Args.
+	 * @param string $k   Key.
+	 * @param int    $def Default.
+	 * @return int
+	 */
+	public static function arg_int( array $a, $k, $def = 0 ) {
+		return self::int( $a, $k, $def );
 	}
 
 	/**

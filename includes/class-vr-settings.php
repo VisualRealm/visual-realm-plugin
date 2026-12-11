@@ -36,6 +36,9 @@ class VR_Settings {
 			'allowed_users'      => array(),
 			'disabled_tools'     => array(),
 			'extra_post_types'   => '',
+			'optin_tools'        => array(),
+			'gf_webhook_hosts'   => VR_GForms::DEFAULT_WEBHOOK_HOSTS,
+			'gf_notify_domains'  => "thevisualrealm.com\nvisualrealm.com",
 		);
 	}
 

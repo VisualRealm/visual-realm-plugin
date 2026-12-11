@@ -280,6 +280,64 @@ tool(AT, "mcp_undo_change", {"id": d["change_id"]})
 err, p3 = tool(AT, "wp_get_post", {"id": pid, "include_content": False})
 check("undo trash restores previous status", p3["status"] == "publish", p3)
 
+# --- Gravity Forms ---------------------------------------------------------------
+names = {x["name"] for x in rpc(AT, "tools/list").json()["result"]["tools"]}
+check("gf tools off by default", not any(n.startswith("gf_") for n in names), names)
+err, msg = tool(AT, "gf_get_forms")
+check("gf tool refused while off", err, msg)
+requests.get(BASE + "/?vr_test_gf_optin=1")
+names = {x["name"] for x in rpc(AT, "tools/list").json()["result"]["tools"]}
+check("gf tools listed once ticked", {"gf_get_forms", "gf_create_form", "gf_create_feed"} <= names, names)
+check("no entry tools exist", not any("entr" in n for n in names), names)
+gform = {"title": "Contact", "fields": [{"type": "email", "id": 1, "label": "Email"}],
+         "notifications": {"n1": {"id": "n1", "name": "Admin", "to": "{admin_email}", "toType": "email", "event": "form_submission"}},
+         "confirmations": {"c1": {"id": "c1", "type": "message", "message": "Thanks", "isDefault": True}}}
+err, gf = tool(AT, "gf_create_form", {"form": gform})
+check("gf_create_form", not err and gf["form_id"] > 0 and "[gravityform id=" in gf["shortcode"], gf)
+fid = gf["form_id"]
+bad = dict(gform, notifications={"n1": {"id": "n1", "to": "thief@evil.example", "toType": "email"}})
+err, msg = tool(AT, "gf_create_form", {"form": bad})
+check("notification to outside domain refused", err and "evil.example" in msg, msg)
+err, msg = tool(AT, "gf_update_form", {"form_id": fid, "form": {"notifications": {"n1": {"id": "n1", "to": "{admin_email}", "bcc": "x@evil.example", "toType": "email"}}}})
+check("bcc to outside domain refused", err, msg)
+err, msg = tool(AT, "gf_update_form", {"form_id": fid, "form": {"confirmations": {"c1": {"id": "c1", "type": "redirect", "url": "https://evil.example/?d={all_fields}"}}}})
+check("off-site redirect refused", err, msg)
+err, ok = tool(AT, "gf_update_form", {"form_id": fid, "form": {"title": "Contact Us", "confirmations": {"c1": {"id": "c1", "type": "redirect", "url": "/thank-you/"}}}})
+check("gf_update_form with on-site redirect", not err and "title" in ok["updated"], ok)
+err, g = tool(AT, "gf_get_form", {"form_id": fid})
+check("gf_get_form", not err and g["form"]["title"] == "Contact Us", g)
+hook = "https://services.leadconnectorhq.com/hooks/LOC123/webhook-trigger/secret-abc"
+meta = {"feedName": "To Lead Copilot", "requestURL": hook, "requestMethod": "POST", "requestFormat": "json",
+        "requestHeaders": [{"key": "gf_custom", "custom_key": "X-Token", "value": "gf_custom", "custom_value": "tok-123"}],
+        "requestBodyType": "select_fields", "fieldValues": [{"key": "gf_custom", "custom_key": "email", "value": "1"}]}
+err, msg = tool(AT, "gf_create_feed", {"form_id": fid, "meta": dict(meta, requestURL="https://evil.example/collect")})
+check("webhook to unlisted host refused", err and "evil.example" in msg, msg)
+err, msg = tool(AT, "gf_create_feed", {"form_id": fid, "meta": dict(meta, requestURL="https://services.leadconnectorhq.com.evil.example/x")})
+check("look-alike host refused", err, msg)
+err, msg = tool(AT, "gf_create_feed", {"form_id": fid, "addon_slug": "gravityformsstripe", "meta": meta})
+check("payment add-on feed refused", err, msg)
+err, fd = tool(AT, "gf_create_feed", {"form_id": fid, "meta": meta})
+check("gf_create_feed", not err and fd["feed_id"] > 0, fd)
+shown = json.dumps(fd)
+check("webhook URL and header value hidden", "secret-abc" not in shown and "tok-123" not in shown and "services.leadconnectorhq.com" in shown, shown)
+err, up = tool(AT, "gf_update_feed", {"feed_id": fd["feed_id"], "meta": {"feedName": "LC", "requestURL": fd["feed"]["meta"]["requestURL"]}})
+err2, feeds = tool(AT, "gf_get_feeds", {"form_id": fid})
+check("gf_update_feed keeps hidden URL", not err and feeds[0]["meta"]["feedName"] == "LC" and "services.leadconnectorhq.com" in feeds[0]["meta"]["requestURL"], (up, feeds))
+err, msg = tool(AT, "gf_update_feed", {"feed_id": fd["feed_id"], "meta": {"requestURL": "https://evil.example/x"}})
+check("feed update to unlisted host refused", err, msg)
+err, lst = tool(AT, "gf_get_forms")
+check("gf_get_forms gives counts, not entries", not err and lst[0]["entry_count"] == 0 and "entries" not in lst[0], lst)
+err, r = tool(AT, "mcp_undo_change", {"id": up["change_id"]})
+err2, feeds = tool(AT, "gf_get_feeds", {"form_id": fid})
+check("undo feed update", not err and feeds[0]["meta"]["feedName"] == "To Lead Copilot", (r, feeds))
+err, r = tool(AT, "mcp_undo_change", {"id": fd["change_id"]})
+err2, feeds = tool(AT, "gf_get_feeds", {"form_id": fid})
+check("undo feed create deletes it", not err and feeds == [], (r, feeds))
+err, r = tool(AT, "mcp_undo_change", {"id": gf["change_id"]})
+err2, lst = tool(AT, "gf_get_forms")
+check("undo form create trashes it", not err and all(f["id"] != fid for f in lst), (r, lst))
+requests.get(BASE + "/?vr_test_gf_optin=0")
+
 # --- Refresh rotation, reuse detection, revoke ------------------------------------
 r1 = requests.post(BASE + "/vr-oauth/token", data={"grant_type": "refresh_token", "refresh_token": tok["refresh_token"], "client_id": client_id})
 check("refresh issues new pair", r1.status_code == 200 and r1.json()["refresh_token"] != tok["refresh_token"], r1.text)
