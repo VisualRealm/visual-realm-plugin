@@ -283,8 +283,8 @@ check("undo trash restores previous status", p3["status"] == "publish", p3)
 # --- Gravity Forms ---------------------------------------------------------------
 names = {x["name"] for x in rpc(AT, "tools/list").json()["result"]["tools"]}
 check("gf tools off by default", not any(n.startswith("gf_") for n in names), names)
-err, msg = tool(AT, "gf_get_forms")
-check("gf tool refused while off", err, msg)
+off = rpc(AT, "tools/call", {"name": "gf_get_forms", "arguments": {}}).json()
+check("gf tool refused while off", "switched off" in off.get("error", {}).get("message", ""), off)
 requests.get(BASE + "/?vr_test_gf_optin=1")
 names = {x["name"] for x in rpc(AT, "tools/list").json()["result"]["tools"]}
 check("gf tools listed once ticked", {"gf_get_forms", "gf_create_form", "gf_create_feed"} <= names, names)
