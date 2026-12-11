@@ -541,7 +541,21 @@ class VR_Access {
 	 * @return bool
 	 */
 	public static function tool_enabled( $name ) {
+		if ( self::opt_in( $name ) ) {
+			$on = VR_Settings::get( 'optin_tools' );
+			return is_array( $on ) && in_array( $name, $on, true );
+		}
 		return ! in_array( $name, self::disabled_tools(), true );
+	}
+
+	/**
+	 * Tools that stay off until an administrator ticks them (Gravity Forms).
+	 *
+	 * @param string $name Tool.
+	 * @return bool
+	 */
+	public static function opt_in( $name ) {
+		return VR_GForms::owns( $name );
 	}
 
 	/* ---------------------------------------------------------------------

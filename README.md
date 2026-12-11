@@ -19,6 +19,7 @@ Connector that lets Visual Realm build and manage a client site through Claude. 
 - **Token lifetime**: Access tokens last one hour. Refresh tokens rotate on every use and expire after 30 days without use.
 - **Consent screen**: Only named accounts can connect. Apps may only return to exact addresses: `https://claude.ai/api/mcp/auth_callback`, any extra exact https addresses added in settings, and Claude Code's `http://localhost:<port>/callback` (can be switched off).
 - **Change log with undo**: Every write is snapshotted. Undo from the tool or from the Visual Realm menu in WordPress admin. Snapshots hold only the fields a change touched, so undoing an old edit never reverts a later publish.
+- **Gravity Forms walls**: The `gf_*` tools appear only when Gravity Forms is active and stay off until ticked under Tools. They build forms and Webhooks add-on feeds; no tool reads, exports or changes entries. Webhook feeds may only send to hosts listed under **Gravity Forms** in settings (Lead Copilot's by default), with no merge tags in the URL. Notifications may only email merge tags such as `{admin_email}`, the visitor's own email field, addresses the form already used, this site's domain and the listed domains. Redirect confirmations must stay on the site. Feeds for any other add-on (payments, Zapier and the like) are refused. Webhook URLs and header values read back as `[hidden]`, and sending `[hidden]` keeps the stored value. Every write is logged and undoable; undoing a form creation trashes the form only while it has no entries.
 - **Uninstall**: Deleting the plugin drops all tokens and tables, which ends every connection.
 
 ## Tools
@@ -37,6 +38,7 @@ Connector that lets Visual Realm build and manage a client site through Claude. 
 | Menus | `wp_update_menu_item`, `wp_delete_menu_item` (undoable) |
 | Files | `wp_get_file` (uploads only; text, images, PDFs, fonts, media) |
 | Log | `mcp_list_changes`, `mcp_undo_change` |
+| Gravity Forms (off until ticked) | `gf_get_forms` (entry counts only), `gf_get_form`, `gf_create_form`, `gf_update_form`, `gf_get_feeds`, `gf_create_feed`, `gf_update_feed` |
 
 ## Install on a client site
 
